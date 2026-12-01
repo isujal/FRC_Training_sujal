@@ -36,11 +36,24 @@ public final class MechanismPresets {
                 .inverted(true).brake(true)
                 .gearRatio(208.28)                      // motor rotations per pivot rotation
                 .currentLimits(40, 40)
+                .feedforward(0, 0, 0)
                 .range(0, 140).startPosition(0)         // sits at 0 deg (stowed) at power-on
                 .presets(5, 120)                        // A = stow, Y = deploy
                 .pid(250, 0, 0)                         // old 0.1 duty/motor-rot converted to volts/pivot-rot
                 .motionMagic(345, 345, 864)),           // old Motion Magic values converted to deg/s
 
+            new PositionMechanism(MechanismConfig.named("New Arm")
+                .leader(2)
+                .brake(true)
+                .gearRatio(100.0)
+                .maxVolts(6.0)
+                .currentLimits(40, 40)
+                .range(-30, 110).startPosition(-30) // ARM gravity: 0 deg MUST be horizontal
+                .presets(0, 90)
+                .gravity(MechanismConfig.Gravity.ARM, 0.0)          // run "Find kS + kG" to get kG
+                .pid(30, 0, 0)
+                .motionMagic(90, 180, 0)),
+                
             new RollerMechanism(MechanismConfig.named("Indexer")
                 .leader(10)
                 .inverted(true)
@@ -67,18 +80,6 @@ public final class MechanismPresets {
                 .currentLimits(80, 40)
                 .pid(0.4, 0, 0).feedforward(0.25, 0.15, 0.09)
                 .targetRPM(2000)),
-
-                new PositionMechanism(MechanismConfig.named("New Arm")
-                .leader(2)
-                .brake(true)
-                .gearRatio(100.0)
-                .maxVolts(6.0)
-                .currentLimits(40, 40)
-                .range(-30, 110).startPosition(-30) // ARM gravity: 0 deg MUST be horizontal
-                .presets(0, 90)
-                .gravity(MechanismConfig.Gravity.ARM, 0.0)          // run "Find kS + kG" to get kG
-                .pid(30, 0, 0)
-                .motionMagic(90, 180, 0)),
 
             new PositionMechanism(MechanismConfig.named("Hood")
                 .leader(52)
