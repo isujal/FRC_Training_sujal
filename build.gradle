@@ -96,6 +96,39 @@ jar {
     duplicatesStrategy = DuplicatesStrategy.INCLUDE
 }
 
+// ── Build info: git commit / branch / build time, stamped into every robot log ──────────────
+// Written to build/generated/buildinfo/buildinfo.properties and packed into the robot jar.
+// Read at boot and written to the log's metadata. If git is missing -> "unknown".
+def gitInfo = { List<String> args ->
+    try {
+        def proc = (['git'] + args).execute(null, rootDir)
+        def out = proc.inputStream.text.trim()
+        proc.waitFor()
+        return proc.exitValue() == 0 ? out : 'unknown'
+    } catch (Exception ignored) {
+        return 'unknown'
+    }
+}
+def buildInfoDir = layout.buildDirectory.dir('generated/buildinfo')
+tasks.register('generateBuildInfo') {
+    outputs.dir buildInfoDir
+    outputs.upToDateWhen { false } // refresh on every build
+    doLast {
+        def status = gitInfo(['status', '--porcelain'])
+        def file = buildInfoDir.get().file('buildinfo.properties').asFile
+        file.parentFile.mkdirs()
+        file.text = [
+            "GitSHA=${gitInfo(['rev-parse', '--short', 'HEAD'])}",
+            "GitBranch=${gitInfo(['rev-parse', '--abbrev-ref', 'HEAD'])}",
+            "GitDirty=${status == 'unknown' ? 'unknown' : (status.isEmpty() ? 'false' : 'true')}",
+            "BuildDate=${new Date().format('yyyy-MM-dd HH:mm:ss')}",
+            "BuildUser=${System.getProperty('user.name')}",
+        ].join('\n') + '\n'
+    }
+}
+sourceSets.main.resources.srcDir(buildInfoDir)
+processResources.dependsOn('generateBuildInfo')
+
 // Configure jar and deploy tasks
 deployArtifact.jarTask = jar
 wpi.java.configureExecutableTasks(jar)

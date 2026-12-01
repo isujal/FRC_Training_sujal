@@ -9,11 +9,14 @@ import com.ctre.phoenix6.HootAutoReplay;
 import edu.wpi.first.wpilibj.TimedRobot;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
+import frc.robot.motorvalidation.MotorValidationContainer;
 
 public class Robot extends TimedRobot {
     private Command m_autonomousCommand;
 
-    private final RobotContainer m_robotContainer;
+    // Exactly ONE of these exists, picked by Constants.kMotorValidationMode. The other one stays null.
+    private final RobotContainer m_robotContainer;                // competition robot
+    private final MotorValidationContainer m_motorValidation;     // bench QC for single motors
 
     /* log and replay timestamp and joystick data */
     private final HootAutoReplay m_timeAndJoystickReplay = new HootAutoReplay()
@@ -21,14 +24,21 @@ public class Robot extends TimedRobot {
         .withJoystickReplay();
 
     public Robot() {
-        m_robotContainer = new RobotContainer();
+        if (Constants.kMotorValidationMode) {
+            m_motorValidation = new MotorValidationContainer();
+            m_robotContainer = null;
+        } else {
+            m_robotContainer = new RobotContainer();
+            m_motorValidation = null;
+        }
     }
 
     @Override
     public void robotPeriodic() {
         m_timeAndJoystickReplay.update();
-        CommandScheduler.getInstance().run(); 
-        m_robotContainer.updateField();
+        CommandScheduler.getInstance().run();
+        if (m_robotContainer != null) m_robotContainer.updateField();
+        if (m_motorValidation != null) m_motorValidation.periodic();
     }
 
     @Override
@@ -42,7 +52,7 @@ public class Robot extends TimedRobot {
 
     @Override
     public void autonomousInit() {
-        m_autonomousCommand = m_robotContainer.getAutonomousCommand();
+        m_autonomousCommand = m_robotContainer != null ? m_robotContainer.getAutonomousCommand() : null;
 
         if (m_autonomousCommand != null) {
             CommandScheduler.getInstance().schedule(m_autonomousCommand);
@@ -80,5 +90,7 @@ public class Robot extends TimedRobot {
     public void testExit() {}
 
     @Override
-    public void simulationPeriodic() {}
+    public void simulationPeriodic() {
+        if (m_motorValidation != null) m_motorValidation.simulationPeriodic();
+    }
 }

@@ -10,6 +10,12 @@ import frc.robot.generated.TunerConstants;
 public final class Constants {
     private Constants() {}
 
+    /**
+     * true  = MOTOR VALIDATION station (frc.robot.motorvalidation): QC one bare motor on the bench.
+     * false = COMPETITION robot (RobotContainer). Set this to false before driving the robot!
+     */
+    public static final boolean kMotorValidationMode = true;
+
     public static final class DriveConstants {
         private DriveConstants() {}
 
