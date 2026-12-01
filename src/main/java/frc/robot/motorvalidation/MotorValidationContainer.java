@@ -1,8 +1,10 @@
 package frc.robot.motorvalidation;
 
+import edu.wpi.first.net.WebServer;
 import edu.wpi.first.util.datalog.StringLogEntry;
 import edu.wpi.first.wpilibj.DataLogManager;
 import edu.wpi.first.wpilibj.DriverStation;
+import edu.wpi.first.wpilibj.Filesystem;
 import edu.wpi.first.wpilibj.Preferences;
 import edu.wpi.first.wpilibj.RobotController;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
@@ -51,6 +53,9 @@ public class MotorValidationContainer {
     public MotorValidationContainer() {
         startLogging();
 
+        // Lets Elastic load the ready-made layout: File > Download From Robot (src/main/deploy/elastic-layout.json).
+        WebServer.start(5800, Filesystem.getDeployDirectory().getPath());
+
         Preferences.initDouble(P + "CAN ID", 1);
         Preferences.initString(P + "CAN Bus", "rio");
         Preferences.initString(P + "Motor Label", "");
@@ -79,6 +84,8 @@ public class MotorValidationContainer {
         }
         SmartDashboard.putString(P + "Overall", "not run yet");
         SmartDashboard.putString(P + "Now Running", "-");
+        SmartDashboard.putString(P + "Last Safety Stop", "none");
+        SmartDashboard.putNumber(P + "Step Time Left s", 0);
         SmartDashboard.putString(P + "Report Folder", ValidationReport.reportDir().getPath());
 
         controller.a().onTrue(fullValidation());
