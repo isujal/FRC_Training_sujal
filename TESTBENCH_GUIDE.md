@@ -218,8 +218,8 @@ mechanism is not visible yet. That comes when we add a CANcoder.
 
 ---
 
-## 11. Graphs after the test
+## 11. Logs, graphs and AdvantageScope
 
-Every value is also logged to a `.wpilog` file (on a USB stick in the roboRIO if one is plugged in, else
-`/home/lvuser/logs`). Open it in **AdvantageScope** to plot current, RPM and temperature over the whole
-session, and show the graphs to mechanical.
+Everything (every motor, every test, every tunable change, faults, robot health, git commit and mechanism
+config) is logged automatically. See **`LOGGING_GUIDE.md`** for how to open it in AdvantageScope and which
+graphs to build.

@@ -106,7 +106,15 @@ public class RollerMechanism extends TestMechanism {
         return run(() -> runVolts(input.getAsDouble() * getMaxVolts())).withName("Manual Volts");
     }
 
-    // ── Telemetry ──────────────────────────────────────────────────────────────
+    // ── Telemetry / logging ────────────────────────────────────────────────────
+
+    @Override protected double closedLoopScale() { return 60.0; }   // rps -> RPM
+    @Override protected String closedLoopUnit()  { return "RPM"; }
+
+    @Override
+    protected String describeExtra() {
+        return String.format(" | targetRPM=%.0f", cfg.targetRPM);
+    }
 
     @Override
     protected void publishTelemetry() {

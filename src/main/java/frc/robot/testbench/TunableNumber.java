@@ -22,6 +22,7 @@ public class TunableNumber {
     private final String key;
     private final double codeDefault;
     private double lastSeen;
+    private double lastLogged;
 
     /** @param key shown in Elastic as Preferences/&lt;key&gt;, e.g. "Intake Rollers/TargetRPM" */
     public TunableNumber(String key, double codeDefault) {
@@ -29,7 +30,13 @@ public class TunableNumber {
         this.codeDefault = codeDefault;
         Preferences.initDouble(key, codeDefault); // only writes if no saved value exists yet
         this.lastSeen = get();
+        this.lastLogged = lastSeen;
         ALL.add(this);
+        if (lastSeen != codeDefault) {
+            // A value saved on the roboRIO from an earlier session is overriding the code.
+            edu.wpi.first.wpilibj.DataLogManager.log("[TUNE] at boot " + key + " = " + format(lastSeen)
+                    + "   (code: " + format(codeDefault) + ", saved value wins)");
+        }
     }
 
     /** Current value (what is in Elastic right now). */
@@ -89,6 +96,18 @@ public class TunableNumber {
     /** 2200.0 -> "2200", 0.12345 -> "0.1235". */
     private static String format(double v) {
         return v == Math.rint(v) ? String.valueOf((long) v) : String.format("%.4f", v);
+    }
+
+    /** Called every loop by the logger: each value that changed -> one "[TUNE] key: old -> new" log line. */
+    public static void logChanges() {
+        for (TunableNumber t : ALL) {
+            double now = t.get();
+            if (now != t.lastLogged) {
+                edu.wpi.first.wpilibj.DataLogManager.log("[TUNE] " + t.key + ": " + format(t.lastLogged)
+                        + " -> " + format(now) + "   (code: " + format(t.codeDefault) + ")");
+                t.lastLogged = now;
+            }
+        }
     }
 
     /** Throws away every saved value and goes back to the defaults written in code. */

@@ -190,7 +190,18 @@ public class PositionMechanism extends TestMechanism {
                 .withName("Manual Volts");
     }
 
-    // ── Telemetry ──────────────────────────────────────────────────────────────
+    // ── Telemetry / logging ────────────────────────────────────────────────────
+
+    @Override protected double closedLoopScale() { return cfg.unitsPerRotation; } // rotations -> deg (or in)
+    @Override protected String closedLoopUnit()  { return cfg.unitName; }
+
+    @Override
+    protected String describeExtra() {
+        return String.format(" | units %s (%.4g per rotation) | range %.4g..%.4g | start %.4g | presets %.4g / %.4g"
+                + " | gravity %s kG=%.4g | MotionMagic cruise %.4g, accel %.4g, jerk %.4g",
+                cfg.unitName, cfg.unitsPerRotation, cfg.minPosition, cfg.maxPosition, cfg.startPosition,
+                cfg.presetA, cfg.presetB, cfg.gravity, cfg.kG, cfg.cruiseVelocity, cfg.acceleration, cfg.jerk);
+    }
 
     @Override
     protected void publishTelemetry() {
