@@ -4,14 +4,13 @@ import static edu.wpi.first.units.Units.MetersPerSecond;
 import static edu.wpi.first.units.Units.RadiansPerSecond;
 import static edu.wpi.first.units.Units.RotationsPerSecond;
 
+import com.ctre.phoenix6.CANBus;
 import com.ctre.phoenix6.swerve.SwerveModule.DriveRequestType;
 import com.ctre.phoenix6.swerve.SwerveRequest;
 
 import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.StringPublisher;
-import edu.wpi.first.wpilibj.DataLogManager;
-import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.GenericHID.RumbleType;
 import edu.wpi.first.wpilibj.RobotController;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
@@ -26,7 +25,10 @@ import edu.wpi.first.wpilibj2.command.button.Trigger;
 import frc.robot.generated.TunerConstants;
 import frc.robot.subsystems.CommandSwerveDrivetrain;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -57,7 +59,8 @@ public class TestBenchContainer {
     private static final boolean kIncludeDrive = true;
     private static final double kDriveSpeedScale = 0.3; // 30% of top speed while testing
 
-    private final List<TestMechanism> mechanisms = MechanismPresets.create();
+    private final TestBenchLogger logger = new TestBenchLogger();
+    private final List<TestMechanism> mechanisms;
     private final SendableChooser<TestMechanism> chooser = new SendableChooser<>();
     /** Driver Station USB ports (the order in the DS "USB Devices" tab). */
     private static final int kTesterPort = 0;
@@ -67,16 +70,30 @@ public class TestBenchContainer {
     private final CommandXboxController driver = new CommandXboxController(kDriverPort);
 
     public TestBenchContainer() {
-        // Record everything (all dashboard values + DS/joystick data) to a .wpilog for AdvantageScope.
-        // Saved on a USB stick if one is plugged into the roboRIO, else /home/lvuser/logs.
-        DataLogManager.start();
-        DriverStation.startDataLog(DataLogManager.getLog());
+        // 1. Logging FIRST, so the log file catches everything from here on (see TestBenchLogger).
+        logger.start();
+
+        // 2. Create the mechanisms, then tell the logger about them (metadata + CAN buses to watch).
+        mechanisms = MechanismPresets.create();
+        logger.addMechanisms(mechanisms, canivoresInUse());
 
         setUpDashboard();
         bindTesterController();
         if (kIncludeDrive) setUpDrive();
 
-        DataLogManager.log("[TestBench] Ready with " + mechanisms.size() + " mechanism(s).");
+        TestBenchLogger.event("[LOG] Test bench ready with " + mechanisms.size() + " mechanism(s).");
+    }
+
+    /** Every CAN bus that is not the roboRIO's own ("rio"): mechanisms' buses + the drivetrain's. */
+    private List<CANBus> canivoresInUse() {
+        Set<String> names = new LinkedHashSet<>();
+        for (TestMechanism m : mechanisms) {
+            if (!m.getConfig().canBus.equals("rio")) names.add(m.getConfig().canBus);
+        }
+        if (kIncludeDrive) names.add(TunerConstants.kCANBus.getName());
+        List<CANBus> buses = new ArrayList<>();
+        for (String n : names) buses.add(new CANBus(n));
+        return buses;
     }
 
     // ── Elastic ────────────────────────────────────────────────────────────────
@@ -95,6 +112,8 @@ public class TestBenchContainer {
                     .ignoringDisable(true).withName("Brake"));
             SmartDashboard.putData(p + "Coast Mode", Commands.runOnce(() -> m.setBrakeMode(false))
                     .ignoringDisable(true).withName("Coast"));
+            SmartDashboard.putData(p + "Clear Motor Sticky Faults", Commands.runOnce(m::clearMotorStickyFaults)
+                    .ignoringDisable(true).withName("Clear Sticky"));
         }
         SmartDashboard.putData("TestBench/Mechanism", chooser);
         SmartDashboard.putData("TestBench/E-STOP ALL", eStopCommand());
@@ -117,7 +136,7 @@ public class TestBenchContainer {
         int nextIndex = Math.floorMod(i + direction, mechanisms.size());
         TestMechanism next = mechanisms.get(nextIndex);
         dropdownSelection.set(next.getName()); // the dropdown is the one source of truth
-        System.out.println("[TestBench] Controller now controls: " + next.getName());
+        TestBenchLogger.event("[SELECT] Controller now controls: " + next.getName());
     }
 
     /** Switch mechanism, then the same short buzz on the tester controller for every switch. */
@@ -150,7 +169,10 @@ public class TestBenchContainer {
     }
 
     private Command eStopCommand() {
-        return Commands.runOnce(() -> mechanisms.forEach(m -> m.trip("E-STOP pressed")))
+        return Commands.runOnce(() -> {
+                    TestBenchLogger.event("[FAULT] E-STOP ALL pressed");
+                    mechanisms.forEach(m -> m.trip("E-STOP pressed"));
+                })
                 .ignoringDisable(true).withName("E-STOP");
     }
 
@@ -198,16 +220,19 @@ public class TestBenchContainer {
         drivetrain.setDefaultCommand(drivetrain.applyRequest(() -> drive
                 .withVelocityX(-MathUtil.applyDeadband(driver.getLeftY(), 0.1) * maxSpeed)
                 .withVelocityY(-MathUtil.applyDeadband(driver.getLeftX(), 0.1) * maxSpeed)
-                .withRotationalRate(-MathUtil.applyDeadband(driver.getRightX(), 0.1) * maxTurn)));
+                .withRotationalRate(-MathUtil.applyDeadband(driver.getRightX(), 0.1) * maxTurn))
+                .withName("Drive"));
 
         SwerveRequest.Idle idle = new SwerveRequest.Idle();
-        RobotModeTriggers.disabled().whileTrue(drivetrain.applyRequest(() -> idle).ignoringDisable(true));
+        RobotModeTriggers.disabled().whileTrue(
+                drivetrain.applyRequest(() -> idle).ignoringDisable(true).withName("Drive Idle (disabled)"));
         driver.leftBumper().onTrue(drivetrain.runOnce(drivetrain::seedFieldCentric));
     }
 
     // ── Every loop (called from Robot.robotPeriodic) ───────────────────────────
 
     public void periodic() {
+        logger.periodic();
         TestMechanism m = selected();
         // The mechanism the tester controller drives right now, e.g. "Feeder (4/6)".
         SmartDashboard.putString("TestBench/Controlling",

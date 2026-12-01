@@ -79,6 +79,7 @@ public abstract class TestCommand extends Command {
         SmartDashboard.putString(resultPath + "Verdict", "RUNNING");
         SmartDashboard.putString(resultPath + "Note", "");
         SmartDashboard.putString("TestBench/" + mech.getName() + "/Last Result", testName + ": RUNNING...");
+        DataLogManager.log("[TEST] " + mech.getName() + " | " + testName + ": STARTED");
         start();
     }
 

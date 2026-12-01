@@ -2,6 +2,7 @@ package frc.robot.testbench;
 
 import com.ctre.phoenix6.BaseStatusSignal;
 import com.ctre.phoenix6.CANBus;
+import com.ctre.phoenix6.StatusSignal;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
 import com.ctre.phoenix6.controls.ControlRequest;
 import com.ctre.phoenix6.controls.Follower;
@@ -9,6 +10,7 @@ import com.ctre.phoenix6.controls.NeutralOut;
 import com.ctre.phoenix6.controls.VoltageOut;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.signals.InvertedValue;
+import com.ctre.phoenix6.signals.ControlModeValue;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 import com.ctre.phoenix6.signals.NeutralModeValue;
 
@@ -33,7 +35,8 @@ import java.util.function.DoubleSupplier;
  *   <li>live tunables for gains / current limits / max volts (re-sent to the motors when changed)</li>
  *   <li>SAFETY: stall cut-off, temperature cut-off, E-stop. A tripped mechanism stays stopped
  *       until you press B (or "Clear Fault" in Elastic).</li>
- *   <li>telemetry for every motor under TestBench/&lt;name&gt;/...</li>
+ *   <li>telemetry for every motor under TestBench/&lt;name&gt;/... (all of it is in the log file too)</li>
+ *   <li>log events: faults, motor connect/disconnect, new motor faults, config re-sends</li>
  * </ul>
  *
  * You never use this class directly; you use {@link RollerMechanism} or {@link PositionMechanism}.
@@ -57,6 +60,10 @@ public abstract class TestMechanism extends SubsystemBase {
 
     private final List<MotorSignals> signals = new ArrayList<>();
     private final BaseStatusSignal[] allSignals;
+
+    // Leader closed loop: what the motor is TRYING to do (setpoint) vs what it does (error).
+    private final StatusSignal<ControlModeValue> controlMode;
+    private final BaseStatusSignal closedLoopReference, closedLoopError, closedLoopOutput;
 
     private final VoltageOut voltageRequest = new VoltageOut(0).withEnableFOC(true);
     private final NeutralOut neutralRequest = new NeutralOut();
@@ -85,8 +92,14 @@ public abstract class TestMechanism extends SubsystemBase {
         for (TalonFX m : allMotors) {
             signals.add(new MotorSignals(m));
         }
+        controlMode = leader.getControlMode(false);
+        closedLoopReference = leader.getClosedLoopReference(false);
+        closedLoopError = leader.getClosedLoopError(false);
+        closedLoopOutput = leader.getClosedLoopOutput(false);
+
         List<BaseStatusSignal> list = new ArrayList<>();
         for (MotorSignals s : signals) list.addAll(s.asList());
+        list.addAll(List.of(controlMode, closedLoopReference, closedLoopError, closedLoopOutput));
         allSignals = list.toArray(new BaseStatusSignal[0]);
 
         maxVolts     = configTunable("MaxVolts", cfg.maxVolts);
@@ -197,12 +210,37 @@ public abstract class TestMechanism extends SubsystemBase {
         if (running != null) running.cancel();
         stop();
         DriverStation.reportWarning("[TestBench] " + cfg.name + " STOPPED: " + reason, false);
+        TestBenchLogger.event("[FAULT] " + cfg.name + " STOPPED: " + reason);
     }
 
     public void clearFault() {
+        if (isFaulted()) TestBenchLogger.event("[FAULT] " + cfg.name + " fault cleared (was: " + fault + ")");
         fault = "";
         stallStartTime = Double.NaN;
     }
+
+    /** Clears the motors' own sticky faults (the ones Phoenix Tuner shows). */
+    public void clearMotorStickyFaults() {
+        for (TalonFX m : allMotors) m.clearStickyFaults();
+        TestBenchLogger.event("[CAN] " + cfg.name + ": motor sticky faults cleared");
+    }
+
+    /** One line with the whole config, written to the log's metadata at boot. */
+    public String describe() {
+        StringBuilder f = new StringBuilder();
+        for (MechanismConfig.FollowerSpec fs : cfg.followers) {
+            f.append(fs.canId()).append(fs.opposed() ? " (opposed) " : " (aligned) ");
+        }
+        return String.format("%s | leader %d on bus '%s' | followers: %s| gear %.4f:1 | clockwisePositive=%b | "
+                + "brake=%b | maxVolts=%.1f | stator %.0f A, supply %.0f A | motor free speed %.0f RPM | "
+                + "kP=%.4g kI=%.4g kD=%.4g kS=%.4g kV=%.4g kA=%.4g%s",
+                getClass().getSimpleName(), cfg.leaderId, cfg.canBus, f.length() == 0 ? "none " : f,
+                cfg.gearRatio, cfg.inverted, cfg.brakeMode, cfg.maxVolts, cfg.statorLimitA, cfg.supplyLimitA,
+                cfg.motorFreeSpeedRPM, cfg.kP, cfg.kI, cfg.kD, cfg.kS, cfg.kVOrEstimate(), cfg.kA, describeExtra());
+    }
+
+    /** Roller / position specific part of {@link #describe()}. */
+    protected abstract String describeExtra();
 
     public boolean isFaulted() { return !fault.isEmpty(); }
     public String getFault()   { return fault; }
@@ -291,7 +329,7 @@ public abstract class TestMechanism extends SubsystemBase {
         }
         if (changed) {
             applyMotorConfig();
-            System.out.println("[TestBench] " + cfg.name + ": new gains/limits sent to motors");
+            TestBenchLogger.event("[TUNE] " + cfg.name + ": new gains/limits sent to motors");
         }
 
         boolean enabled = DriverStation.isEnabled();
@@ -309,6 +347,11 @@ public abstract class TestMechanism extends SubsystemBase {
     /** Subclass-specific telemetry. */
     protected abstract void publishTelemetry();
 
+    /** Closed-loop setpoint/error are in mechanism rotations (or rps): this turns them into display units. */
+    protected abstract double closedLoopScale();
+    /** e.g. "RPM" or "deg". */
+    protected abstract String closedLoopUnit();
+
     private void publishCommonTelemetry() {
         Command c = getCurrentCommand();
         SmartDashboard.putString(dash + "Running", c == null ? "none" : c.getName());
@@ -323,31 +366,113 @@ public abstract class TestMechanism extends SubsystemBase {
         SmartDashboard.putNumber(dash + "Total Stator A", getTotalStatorA());
         SmartDashboard.putNumber(dash + "Max Temp C", getMaxTempC());
 
+        // Leader closed loop: plot Setpoint against the real value to tune. (0 when running open-loop volts.)
+        String u = " (" + closedLoopUnit() + ")";
+        SmartDashboard.putString(dash + "ClosedLoop/Control Mode", controlMode.getValue().toString());
+        SmartDashboard.putNumber(dash + "ClosedLoop/Setpoint" + u, closedLoopReference.getValueAsDouble() * closedLoopScale());
+        SmartDashboard.putNumber(dash + "ClosedLoop/Error" + u, closedLoopError.getValueAsDouble() * closedLoopScale());
+        SmartDashboard.putNumber(dash + "ClosedLoop/Output V", closedLoopOutput.getValueAsDouble());
+
         // Every motor separately: shows at once if a follower is not following / is fighting.
         for (int i = 0; i < signals.size(); i++) {
             MotorSignals s = signals.get(i);
-            String p = dash + "Motors/" + (i == 0 ? "Leader " : "Follower ") + allMotors.get(i).getDeviceID() + "/";
+            String id = (i == 0 ? "Leader " : "Follower ") + s.motor.getDeviceID();
+            String p = dash + "Motors/" + id + "/";
+            boolean connected = s.motor.isConnected();
+            SmartDashboard.putBoolean(p + "Connected", connected);
+            SmartDashboard.putNumber(p + "Position (mech rot)", s.position.getValueAsDouble());
             SmartDashboard.putNumber(p + "Speed RPM", s.velocity.getValueAsDouble() * 60.0);
+            SmartDashboard.putNumber(p + "Applied Volts", s.volts.getValueAsDouble());
+            SmartDashboard.putNumber(p + "Supply Volts", s.supplyVolts.getValueAsDouble());
             SmartDashboard.putNumber(p + "Stator A", s.stator.getValueAsDouble());
+            SmartDashboard.putNumber(p + "Supply A", s.supply.getValueAsDouble());
             SmartDashboard.putNumber(p + "Temp C", s.temp.getValueAsDouble());
+            SmartDashboard.putNumber(p + "CPU Temp C", s.cpuTemp.getValueAsDouble());
+            String faults = s.faults(false), sticky = s.faults(true);
+            SmartDashboard.putString(p + "Faults", faults);
+            SmartDashboard.putString(p + "Sticky Faults", sticky);
+            SmartDashboard.putString(p + "Firmware", s.firmware());
+
+            // Events: only when something CHANGES, so the log stays readable.
+            if (connected != s.wasConnected) {
+                TestBenchLogger.event("[CAN] " + cfg.name + " " + id + " on '" + cfg.canBus + "' "
+                        + (connected ? "CONNECTED, firmware " + s.firmware() : "DISCONNECTED"));
+                s.wasConnected = connected;
+            }
+            if (!sticky.equals(s.lastSticky)) {
+                if (!sticky.equals("none")) {
+                    TestBenchLogger.event("[CAN] " + cfg.name + " " + id + " sticky faults: " + sticky);
+                }
+                s.lastSticky = sticky;
+            }
         }
     }
 
+    /** One motor fault: its name, "active now" signal and "happened since last clear" (sticky) signal. */
+    private record Fault(String name, BaseStatusSignal active, BaseStatusSignal sticky) {}
+
     /** The status signals we read from one motor. */
     private static final class MotorSignals {
-        final BaseStatusSignal position, velocity, stator, supply, temp, volts;
+        final TalonFX motor;
+        final BaseStatusSignal position, velocity, stator, supply, temp, volts, supplyVolts, cpuTemp, version;
+        final List<Fault> faultList;
+        boolean wasConnected = false;
+        String lastSticky = "none";
 
         MotorSignals(TalonFX m) {
+            motor = m;
             position = m.getPosition(false);
             velocity = m.getVelocity(false);
             stator = m.getStatorCurrent(false);
             supply = m.getSupplyCurrent(false);
             temp = m.getDeviceTemp(false);
             volts = m.getMotorVoltage(false);
+            supplyVolts = m.getSupplyVoltage(false);
+            cpuTemp = m.getProcessorTemp(false);
+            version = m.getVersion(false);
+            faultList = List.of(
+                new Fault("Hardware", m.getFault_Hardware(false), m.getStickyFault_Hardware(false)),
+                new Fault("MotorTemp", m.getFault_DeviceTemp(false), m.getStickyFault_DeviceTemp(false)),
+                new Fault("CpuTemp", m.getFault_ProcTemp(false), m.getStickyFault_ProcTemp(false)),
+                new Fault("Undervoltage", m.getFault_Undervoltage(false), m.getStickyFault_Undervoltage(false)),
+                new Fault("BridgeBrownout", m.getFault_BridgeBrownout(false), m.getStickyFault_BridgeBrownout(false)),
+                new Fault("BootDuringEnable", m.getFault_BootDuringEnable(false), m.getStickyFault_BootDuringEnable(false)),
+                new Fault("OverSupplyV", m.getFault_OverSupplyV(false), m.getStickyFault_OverSupplyV(false)),
+                new Fault("UnstableSupplyV", m.getFault_UnstableSupplyV(false), m.getStickyFault_UnstableSupplyV(false)),
+                new Fault("StatorCurrLimit", m.getFault_StatorCurrLimit(false), m.getStickyFault_StatorCurrLimit(false)),
+                new Fault("SupplyCurrLimit", m.getFault_SupplyCurrLimit(false), m.getStickyFault_SupplyCurrLimit(false)),
+                new Fault("FwdSoftLimit", m.getFault_ForwardSoftLimit(false), m.getStickyFault_ForwardSoftLimit(false)),
+                new Fault("RevSoftLimit", m.getFault_ReverseSoftLimit(false), m.getStickyFault_ReverseSoftLimit(false)),
+                new Fault("Unlicensed", m.getFault_UnlicensedFeatureInUse(false), m.getStickyFault_UnlicensedFeatureInUse(false)));
+        }
+
+        /** e.g. "StatorCurrLimit, Undervoltage" or "none". */
+        String faults(boolean stickyOnes) {
+            StringBuilder sb = new StringBuilder();
+            for (Fault f : faultList) {
+                if ((stickyOnes ? f.sticky() : f.active()).getValueAsDouble() != 0) {
+                    if (sb.length() > 0) sb.append(", ");
+                    sb.append(f.name());
+                }
+            }
+            return sb.length() == 0 ? "none" : sb.toString();
+        }
+
+        /** e.g. "26.1.0.3" (Phoenix packs it into one number). */
+        String firmware() {
+            long v = (long) version.getValueAsDouble();
+            if (v == 0) return "unknown";
+            return ((v >> 24) & 0xFF) + "." + ((v >> 16) & 0xFF) + "." + ((v >> 8) & 0xFF) + "." + (v & 0xFF);
         }
 
         List<BaseStatusSignal> asList() {
-            return List.of(position, velocity, stator, supply, temp, volts);
+            List<BaseStatusSignal> l = new ArrayList<>(List.of(
+                    position, velocity, stator, supply, temp, volts, supplyVolts, cpuTemp, version));
+            for (Fault f : faultList) {
+                l.add(f.active());
+                l.add(f.sticky());
+            }
+            return l;
         }
     }
 }
