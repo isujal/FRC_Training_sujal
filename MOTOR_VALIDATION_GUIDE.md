@@ -138,7 +138,13 @@ Saved on the roboRIO (on the **USB stick** if one is plugged in, else the roboRI
 
 `MotorValidation/Report File` in Elastic shows the exact path.
 
-Getting the files to the laptop:
+Getting the files to the laptop: **easiest is the Elastic "QC Files" tab**. Click in the top box,
+press Ctrl+A, Ctrl+C, paste into Windows PowerShell, press Enter (password: just press Enter again).
+The command, with the laptop on the roboRIO's USB port:
+```
+scp -r lvuser@172.22.11.2:/home/lvuser/motor_reports $HOME\Downloads\
+```
+Other ways:
 - **USB stick:** take it out of the roboRIO and open `motor_reports/` on the laptop.
 - **Over the network:** connect with WinSCP or FileZilla (SFTP) to `roboRIO-TEAM-frc.local`,
   user `lvuser`, no password, folder `/home/lvuser/motor_reports`.

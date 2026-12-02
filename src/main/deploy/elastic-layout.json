@@ -1125,6 +1125,104 @@
           }
         ]
       }
+    },
+    {
+      "name": "QC Files",
+      "grid_layout": {
+        "layouts": [],
+        "containers": [
+          {
+            "title": "STEP 1 - Copy ALL reports to Downloads (laptop on USB cable): click in, Ctrl+A, Ctrl+C, paste in PowerShell",
+            "x": 0.0,
+            "y": 0.0,
+            "width": 1536.0,
+            "height": 128.0,
+            "type": "Text Display",
+            "properties": {
+              "topic": "/SmartDashboard/MotorValidation/Files/Copy ALL reports (USB cable)",
+              "period": 0.06,
+              "show_submit_button": false
+            }
+          },
+          {
+            "title": "Same, over Wi-Fi / robot radio",
+            "x": 0.0,
+            "y": 128.0,
+            "width": 1536.0,
+            "height": 128.0,
+            "type": "Text Display",
+            "properties": {
+              "topic": "/SmartDashboard/MotorValidation/Files/Copy ALL reports (Wi-Fi)",
+              "period": 0.06,
+              "show_submit_button": false
+            }
+          },
+          {
+            "title": "Only the LAST report (USB cable)",
+            "x": 0.0,
+            "y": 256.0,
+            "width": 1536.0,
+            "height": 128.0,
+            "type": "Text Display",
+            "properties": {
+              "topic": "/SmartDashboard/MotorValidation/Files/Copy LAST report (USB cable)",
+              "period": 0.06,
+              "show_submit_button": false
+            }
+          },
+          {
+            "title": "Last report file on the robot",
+            "x": 0.0,
+            "y": 384.0,
+            "width": 768.0,
+            "height": 128.0,
+            "type": "Text Display",
+            "properties": {
+              "topic": "/SmartDashboard/MotorValidation/Report File",
+              "period": 0.06,
+              "show_submit_button": false
+            }
+          },
+          {
+            "title": "Report folder on the robot",
+            "x": 768.0,
+            "y": 384.0,
+            "width": 768.0,
+            "height": 128.0,
+            "type": "Text Display",
+            "properties": {
+              "topic": "/SmartDashboard/MotorValidation/Report Folder",
+              "period": 0.06,
+              "show_submit_button": false
+            }
+          },
+          {
+            "title": "Last result",
+            "x": 0.0,
+            "y": 512.0,
+            "width": 1536.0,
+            "height": 128.0,
+            "type": "Large Text Display",
+            "properties": {
+              "topic": "/SmartDashboard/MotorValidation/Overall",
+              "period": 0.06
+            }
+          },
+          {
+            "title": "Motor under test",
+            "x": 0.0,
+            "y": 640.0,
+            "width": 1536.0,
+            "height": 128.0,
+            "type": "Text Display",
+            "properties": {
+              "topic": "/SmartDashboard/MotorValidation/Live/Motor",
+              "period": 0.06,
+              "show_submit_button": false
+            }
+          }
+        ]
+      }
     }
   ]
 }

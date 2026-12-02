@@ -25,6 +25,14 @@ import java.util.Map;
  *   <li>added as one row to       motor_reports/summary.csv  (one line per motor, opens in Excel)</li>
  *   <li>written into the robot log (AdvantageScope "messages")</li>
  * </ul>
+ *
+ * <p>GETTING THE REPORTS ONTO YOUR LAPTOP (Windows PowerShell, laptop plugged into the roboRIO by USB;
+ * password = just press Enter). Elastic shows these ready to copy on the "QC Files" tab:
+ * <pre>
+ *   scp -r lvuser@172.22.11.2:/home/lvuser/motor_reports $HOME\Downloads\
+ * </pre>
+ * Over Wi-Fi use lvuser@10.TE.AM.2 (team 7539 = 10.75.39.2). With a USB stick in the roboRIO the
+ * folder is /u/motor_reports instead.
  */
 final class ValidationReport {
 
@@ -36,6 +44,8 @@ final class ValidationReport {
     private boolean criticalFailure = false;
     private String label = "", identity = "";
     private LocalDateTime started = LocalDateTime.now();
+    /** Path of the last report file written (for the "copy" command in Elastic), or "" if none yet. */
+    String lastReportPath = "";
 
     // Values measured by one step and used by later steps.
     double measuredKs = Double.NaN;   // volts to start turning
@@ -137,6 +147,7 @@ final class ValidationReport {
                         String.valueOf(fails), String.valueOf(warns),
                         fmt(freeRpmAtTestVolts), pct, fmt(measuredKs), fmt(measuredKv), txt.getName()) + "\n");
             }
+            lastReportPath = txt.getPath();
             return txt.getPath();
         } catch (IOException e) {
             DataLogManager.log("[VALIDATION] Could not write report file: " + e.getMessage());

@@ -338,13 +338,15 @@ final class ValidationSteps {
                 if (n < 3) { warn("not enough points"); return judged(""); }
                 double den = n * sxx - sx * sx;
                 double kv = den == 0 ? 0 : (n * sxy - sx * sy) / den;  // volts per rps
-                double ks = (sy - kv * sx) / n;                         // volts
+                double ksFit = (sy - kv * sx) / n;                      // volts (line fit, can be a hair below 0)
+                double ks = Math.max(0.0, ksFit);                       // friction can't be negative: < 0 means ~none
                 double r = (n * sxy - sx * sy) / Math.sqrt(Math.max(1e-12, den * (n * syy - sy * sy)));
                 double specKv = 60.0 / m.specKvRpmPerVolt();            // volts per rps from spec
                 double kvDiff = (kv - specKv) / specKv * 100;
                 report.measuredKs = ks;
                 report.measuredKv = kv;
                 number("Measured kS", ks, "V");
+                number("kS line fit (raw)", ksFit, "V");
                 number("Measured kV", kv, "V per rps");
                 number("Spec kV", specKv, "V per rps");
                 number("kV vs spec", kvDiff, "%");

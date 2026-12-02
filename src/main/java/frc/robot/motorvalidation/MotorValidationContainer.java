@@ -32,6 +32,10 @@ import java.util.Set;
  *  4. Read MotorValidation/Overall: READY TO MOUNT / CHECK / REJECT. Report saved to motor_reports/.
  *
  *  Controller port 0:  A = run full validation,  B = STOP,  X = identify (wiggle the shaft)
+ *
+ *  Reports -> laptop (Windows PowerShell, laptop on the roboRIO's USB port, password = press Enter):
+ *    scp -r lvuser@172.22.11.2:/home/lvuser/motor_reports $HOME\Downloads\
+ *  Elastic "QC Files" tab shows this (and the Wi-Fi / last-report versions) ready to copy.
  * </pre>
  * Disabling the robot also stops everything immediately.
  */
@@ -141,6 +145,7 @@ public class MotorValidationContainer {
         motor.refresh();
         if (running) safetyCheck();
         publishLive(running);
+        publishCopyCommands();
     }
 
     public void simulationPeriodic() {
@@ -194,6 +199,24 @@ public class MotorValidationContainer {
         SmartDashboard.putString(l + "Faults", motor.faults(false));
         SmartDashboard.putString(l + "Sticky Faults", motor.faults(true));
         SmartDashboard.putNumber(l + "Battery V", RobotController.getBatteryVoltage());
+    }
+
+    /**
+     * Ready-to-paste PowerShell commands that copy the reports to the laptop's Downloads folder.
+     * In Elastic: click into the box, Ctrl+A, Ctrl+C, then paste into PowerShell. Password = press Enter.
+     */
+    private void publishCopyCommands() {
+        String folder = ValidationReport.reportDir().getPath();
+        int team = RobotController.getTeamNumber();
+        String wifiIp = "10." + (team / 100) + "." + (team % 100) + ".2";
+        String f = P + "Files/";
+        SmartDashboard.putString(f + "Copy ALL reports (USB cable)",
+                "scp -r lvuser@172.22.11.2:" + folder + " $HOME\\Downloads\\");
+        SmartDashboard.putString(f + "Copy ALL reports (Wi-Fi)",
+                "scp -r lvuser@" + wifiIp + ":" + folder + " $HOME\\Downloads\\");
+        SmartDashboard.putString(f + "Copy LAST report (USB cable)", report.lastReportPath.isEmpty()
+                ? "(run a full validation first)"
+                : "scp lvuser@172.22.11.2:" + report.lastReportPath + " $HOME\\Downloads\\");
     }
 
     private int canId() {
